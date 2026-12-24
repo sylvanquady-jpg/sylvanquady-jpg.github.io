@@ -5,6 +5,7 @@ import * as audio from './audio.js';
 import { norm } from './listenbrainz.js';
 import { mbProfile, loadVibes } from './tags.js';
 import { buildBreakdown } from './breakdown.js';
+import { loadMembers, saveMembers, memberData, buildMatrix, METRICS } from './matrix.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,6 +22,11 @@ const state = {
   profiles: new Map(),
   breakdown: null,
   mode: initialMode(),
+  view: 'crate',            // 'crate' | 'matrix'
+  members: loadMembers(),   // [{id, genre, name}]
+  metric: 'overall',
+  matrix: null,
+  matrixToken: 0,
 };
 
 function initialMode() {
@@ -40,7 +46,7 @@ const crate = createCrate($('#crate'), {
     if (audio.playingKey() === d.key) audio.stop();
   },
   onSelect: (d) => {
-    if (d.role === 'center') { openTab('tracks'); flipSleeve(); return; }
+    if (d.role === 'center' && state.view === 'crate') { openTab('tracks'); flipSleeve(); return; }
     selectRecord(d);
   },
   onDig: (d) => dig(d),
@@ -65,9 +71,17 @@ $('#sound').addEventListener('click', (e) => {
 
 window.addEventListener('resize', () => crate.resize());
 
+
 // ---------- URL state ----------
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('x')) {
+    const members = p.get('x').split(',').map((t) => {
+      const [id, g] = t.split('.');
+      return { id: Number(id), genre: g ? Number(g) : null, name: '' };
+    }).filter((m) => m.id);
+    return { matrix: members, metric: p.get('d') || 'overall' };
+  }
   const id = Number(p.get('a'));
   if (!id) return null;
   return {
@@ -90,6 +104,7 @@ function writeHash(s) {
 // ---------- loading ----------
 async function load(s, { pushTrail = false } = {}) {
   const token = ++state.loadToken;
+  leaveMatrix();
   writeHash(s);
   audio.stop();
   setSelected(null);
@@ -249,28 +264,34 @@ function setSelected(d) {
   card.innerHTML = `
     <div class="card-art">${d.picture ? `<img src="${esc(d.picture)}" alt="">` : `<span>${esc((d.name || '?')[0])}</span>`}</div>
     <div class="card-body">
-      <div class="card-name">${esc(d.name)}</div>
+      <div class="card-name">${esc(d.name)}${d.role === 'member' ? ' <span class="mx-tag">in your matrix</span>' : ''}</div>
       <div class="card-meta">
         ${d.fans != null ? `<span>${fmt(d.fans)} Deezer fans <span class="tier tier-m" title="Measured: from Deezer">M</span></span>` : ''}
-        ${d.shared > 1 ? `<span>shared by ${d.shared} of your anchors</span>` : ''}
+        ${d.shared > 1 ? `<span>${state.view === 'matrix' ? `bridge between ${d.shared} matrix artists` : `shared by ${d.shared} of your anchors`}</span>` : ''}
         ${src.length ? `<span>via ${src.map((s) => (s === 'listenbrainz' ? 'ListenBrainz' : 'Deezer')).join(' + ')}</span>` : ''}
       </div>
       <div class="card-actions">
         <button type="button" class="btn btn-ghost" data-act="play" data-play-key="${esc(d.key)}">▶ Preview</button>
         <button type="button" class="btn" data-act="dig">Dig into ▸</button>
-        <button type="button" class="btn btn-ghost" data-act="peer">${isPeer ? '− Remove peer' : '+ Add as peer'}</button>
+        ${state.view === 'crate' && d.role !== 'center' ? `<button type="button" class="btn btn-ghost" data-act="peer">${isPeer ? '− Remove peer' : '+ Add as peer'}</button>` : ''}
+        ${matrixButton(d)}
       </div>
     </div>
     <button type="button" class="card-close" aria-label="Close">×</button>`;
   card.querySelector('.card-close').addEventListener('click', () => setSelected(null));
-  card.querySelector('[data-act="dig"]').addEventListener('click', () => dig(d));
+  card.querySelector('[data-act="dig"]').addEventListener('click', () => {
+    if (d.role === 'member') { load({ id: d.dzId, genre: d.memberGenre ?? null, peers: [] }, { pushTrail: true }); return; }
+    if (d.role === 'center') { leaveMatrix(true); return; }
+    dig(d);
+  });
   card.querySelector('[data-act="play"]').addEventListener('click', async () => {
     audio.enable();
     if (audio.playingKey() === d.key) { audio.stop(); return; }
     const p = await previewFor(d);
     if (p) audio.play(p.url, d.key); else toast('No preview available for this artist.');
   });
-  card.querySelector('[data-act="peer"]').addEventListener('click', async () => {
+  wireMatrixButton(card, d);
+  card.querySelector('[data-act="peer"]')?.addEventListener('click', async () => {
     if (isPeer) { setPeers(c.peers.filter((p) => p !== d.dzId)); return; }
     const n = await resolveToDeezer(d);
     if (!n.dzId) { toast(`Couldn\u2019t find ${n.name} on Deezer.`); return; }
@@ -329,6 +350,7 @@ function renderNotes(model) {
         <p class="eyebrow">On the turntable</p>
         <h2>${esc(a.name)}</h2>
         <p class="notes-sub">${fmt(a.nb_fan)} Deezer fans ${tier('M', 'Deezer artist profile')} · ${(model.albums.total ?? model.mix.total).toLocaleString()} releases</p>
+        ${matrixButton(model.center)}
       </div>
     </header>
     ${genreChips}
@@ -367,6 +389,7 @@ function renderNotes(model) {
     setPeers(current().peers.filter((p) => p !== Number(b.dataset.removePeer)));
   }));
   renderBreakdown();
+  wireMatrixButton($('#panel-notes .notes-head'), model.center);
 
   attachSearch($('#peer-search'), $('#peer-results'), (artist) => {
     const c = current();
@@ -411,8 +434,8 @@ function setMode(mode) {
     b.tabIndex = b.dataset.mode === mode ? 0 : -1;
   });
   const c = current();
-  if (c) writeHash(c);
-  renderBreakdown();
+  if (c && state.view === 'crate') writeHash(c);
+  if (state.view === 'crate') renderBreakdown();
 }
 document.querySelectorAll('[data-mode]').forEach((b) => {
   b.addEventListener('click', () => setMode(b.dataset.mode));
@@ -510,6 +533,278 @@ function renderBreakdown() {
   }));
 }
 
+// ---------- matrix builder ----------
+// Artists join only through an explicit "+ Add to matrix" button, never by a
+// plain click on a record.
+const memberKey = (m) => `${m.id}.${m.genre ?? ''}`;
+
+function isMember(d) {
+  if (!d || !d.dzId) return false;
+  if (d.role === 'member') return true;
+  return state.members.some((m) => m.id === d.dzId);
+}
+
+function matrixButton(d) {
+  if (!d || d.role === 'peer' && !d.dzId && !d.name) return '';
+  const inIt = isMember(d);
+  return `<button type="button" class="btn ${inIt ? 'btn-ghost' : 'btn-add-matrix'}" data-act="matrix">${inIt ? '− Remove from matrix' : '+ Add to matrix'}</button>`;
+}
+
+function wireMatrixButton(root, d) {
+  const b = root && root.querySelector('[data-act="matrix"]');
+  if (!b) return;
+  b.addEventListener('click', async (e) => {
+    e.stopPropagation();
+    if (isMember(d)) { removeMember(d.dzId); return; }
+    b.disabled = true;
+    await addToMatrix(d);
+    b.disabled = false;
+  });
+}
+
+async function addToMatrix(d) {
+  let id; let genre = null;
+  if (d.role === 'center' && state.model && d.key === state.model.center.key) {
+    // Already resolved: use the artist (and shared-name slice) on screen.
+    id = d.dzId;
+    genre = state.model.mix.mixed ? state.model.genre : null;
+  } else {
+    const n = await resolveToDeezer(d);
+    if (!n.dzId) { toast(`Couldn\u2019t find ${n.name} on Deezer.`); return; }
+    // Same shared-name rule as digging in: ask when a name is shared.
+    let cands = [];
+    try { cands = await nameCandidates([n.dzId]); } catch { cands = []; }
+    const pick = cands.length > 1 ? await pickerDialog(cands) : cands[0];
+    id = pick ? pick.id : n.dzId;
+    genre = pick && cands.length > 1 ? pick.genre : null;
+  }
+  if (state.members.some((m) => m.id === id)) { toast(`${d.name} is already in your matrix.`); return; }
+  state.members = [...state.members, { id, genre, name: d.name }];
+  saveMembers(state.members);
+  updateMatrixCount(true);
+  toast(`Added ${d.name} to your matrix (${state.members.length}).`);
+  refreshButtons();
+  if (state.view === 'matrix') renderMatrixView();
+}
+
+function removeMember(id) {
+  const m = state.members.find((x) => x.id === id);
+  state.members = state.members.filter((x) => x.id !== id);
+  saveMembers(state.members);
+  updateMatrixCount();
+  if (m) toast(`Removed ${m.name || 'that artist'} from your matrix.`);
+  if (state.view === 'matrix') { setSelected(null); renderMatrixView(); } else refreshButtons();
+}
+
+function refreshButtons() {
+  if (state.selected) setSelected(state.selected);
+  if (state.view === 'crate' && state.model) {
+    const head = $('#panel-notes .notes-head');
+    const old = head && head.querySelector('[data-act="matrix"]');
+    if (old) {
+      old.outerHTML = matrixButton(state.model.center);
+      wireMatrixButton(head, state.model.center);
+    }
+  }
+}
+
+function updateMatrixCount(bump = false) {
+  const c = $('#matrix-count');
+  c.textContent = state.members.length;
+  if (bump) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
+}
+
+$('#matrix-btn').addEventListener('click', () => {
+  if (state.view === 'matrix') leaveMatrix(true); else openMatrix();
+});
+
+function openMatrix() {
+  state.view = 'matrix';
+  state.loadToken++; // stop crate loading
+  audio.stop();
+  setSelected(null);
+  document.body.dataset.view = 'matrix';
+  $('#matrix-btn').setAttribute('aria-pressed', 'true');
+  $('#landing').hidden = true;
+  $('#empty').hidden = true;
+  openTab('notes');
+  renderMatrixView();
+}
+
+// Back to the crate. With restore, re-show the last record on the turntable.
+function leaveMatrix(restore = false) {
+  if (state.view !== 'matrix') return;
+  state.view = 'crate';
+  state.matrixToken++;
+  delete document.body.dataset.view;
+  $('#matrix-btn').setAttribute('aria-pressed', 'false');
+  hideStatus();
+  setSelected(null);
+  if (!restore) return;
+  const c = current();
+  if (c) load(c);
+  else {
+    crate.render({ nodes: [], links: [] });
+    $('#panel-notes').innerHTML = '<p class="hint">Liner notes appear once a record is on the turntable.</p>';
+    $('#landing').hidden = false;
+    history.replaceState(null, '', location.pathname);
+  }
+}
+
+function writeMatrixHash() {
+  const p = new URLSearchParams();
+  p.set('x', state.members.map((m) => (m.genre != null ? `${m.id}.${m.genre}` : `${m.id}`)).join(','));
+  if (state.metric !== 'overall') p.set('d', state.metric);
+  history.replaceState(null, '', `#${p.toString().replace(/%2C/g, ',')}`);
+}
+
+async function renderMatrixView() {
+  const token = ++state.matrixToken;
+  writeMatrixHash();
+  document.title = 'Your matrix — MusicMap';
+  if (!state.members.length) {
+    crate.render({ nodes: [], links: [] });
+    state.matrix = null;
+    renderMatrixNotes([]);
+    showMatrixEmpty();
+    return;
+  }
+  $('#empty').hidden = true;
+  let done = 0;
+  showStatus(`Building your matrix… 0/${state.members.length}`);
+  const datas = await Promise.all(state.members.map((m) => memberData(m).then((d) => {
+    done++;
+    if (token === state.matrixToken) showStatus(`Building your matrix… ${done}/${state.members.length}`);
+    return d;
+  }).catch(() => null)));
+  if (token !== state.matrixToken) return;
+  hideStatus();
+  const ok = [];
+  datas.forEach((d, i) => {
+    if (!d) return;
+    const m = state.members[i];
+    if (!m.name) m.name = d.crate.artist.name;
+    d.member = m;
+    ok.push(d);
+  });
+  saveMembers(state.members);
+  const mx = buildMatrix(ok, state.metric);
+  mx.nodes.forEach((n) => {
+    if (n.role === 'member') n.memberGenre = ok[n.memberIndex].member.genre;
+  });
+  state.matrix = { ...mx, datas: ok };
+  crate.renderMatrix(mx);
+  renderMatrixNotes(ok, mx);
+}
+
+function showMatrixEmpty() {
+  const el = $('#empty');
+  el.hidden = false;
+  el.innerHTML = `
+    <h2>Your matrix is empty</h2>
+    <p>Dig into any artist, then press <strong>+ Add to matrix</strong> on their liner notes or on any record\u2019s card. Each artist you add gets the full dig-in treatment, and the matrix places them so the distance between two artists shows how different they are.</p>
+    <button class="btn" type="button" data-back>Back to digging</button>`;
+  el.querySelector('[data-back]').addEventListener('click', () => leaveMatrix(true));
+}
+
+function renderMatrixNotes(datas, mx) {
+  const el = $('#panel-notes');
+  const metricChips = METRICS.map((m) => `<button type="button" class="chip${m.id === state.metric ? ' is-on' : ''}" data-metric="${m.id}">${esc(m.label)}</button>`).join('');
+  const members = state.members.map((m) => `<span class="chip is-peer">${esc(m.name || `Artist ${m.id}`)}<button type="button" aria-label="Remove ${esc(m.name)} from the matrix" data-remove-member="${m.id}">×</button></span>`).join('');
+  const short = (name) => esc(name.length > 10 ? `${name.slice(0, 9)}…` : name);
+  let grid = '';
+  if (mx && datas.length > 1) {
+    const names = datas.map((d) => d.crate.artist.name);
+    const cell = (i, j) => {
+      if (i === j) return '<td class="mx-self">—</td>';
+      const c = Math.round(100 * (1 - mx.dist[i][j]));
+      const det = mx.detail[i][j];
+      if (state.metric !== 'overall' && det[state.metric] == null) {
+        return `<td class="mx-na" title="${esc(`${names[i]} ↔ ${names[j]}: not enough ${state.metric} data (usually no MusicBrainz tags yet), so overall style is used to place them`)}">?</td>`;
+      }
+      const part = (k) => (det[k] == null ? 'n/a' : Math.round(100 * (1 - det[k])));
+      const tip = `${names[i]} ↔ ${names[j]}: overall ${part('overall')}, vibe ${part('vibe')}, genre ${part('genre')}, fanbase ${part('fanbase')}${det.direct ? ' (in each other\u2019s crates)' : ''}`;
+      return `<td style="--c:${c}"${c >= 60 ? ' class="hot"' : ''} title="${esc(tip)}">${c}</td>`;
+    };
+    grid = `
+      <div class="mx-grid-wrap">
+        <table class="mx-grid">
+          <thead><tr><th></th>${names.map((n) => `<th scope="col" title="${esc(n)}">${short(n)}</th>`).join('')}</tr></thead>
+          <tbody>${names.map((n, i) => `<tr><th scope="row" title="${esc(n)}">${short(n)}</th>${names.map((_, j) => cell(i, j)).join('')}</tr>`).join('')}</tbody>
+        </table>
+      </div>`;
+  }
+  const closest = mx && mx.pairs.length ? [...mx.pairs].sort((a, b) => b.closeness - a.closeness) : [];
+  const nameOf = (k) => (mx.nodes.find((n) => n.key === k) || {}).name || '';
+  const reason = (p) => {
+    const d = p.detail;
+    const bits = [];
+    if (d.direct) bits.push('in each other\u2019s crates');
+    if (d.fanbase != null && d.fanbase < 0.85) bits.push(`fanbase ${Math.round(100 * (1 - d.fanbase))}`);
+    if (d.vibe != null) bits.push(`vibe ${Math.round(100 * (1 - d.vibe))}`);
+    if (d.genre != null) bits.push(`genre ${Math.round(100 * (1 - d.genre))}`);
+    return bits.join(' · ');
+  };
+  const pairLine = (p) => `<li><b>${esc(nameOf(p.a))} ↔ ${esc(nameOf(p.b))}</b> <span class="mx-score">${p.closeness}</span><br><span class="muted">${esc(reason(p))}</span></li>`;
+  const bridges = mx ? mx.bridges.slice(0, 8).map((b) => `<li><button type="button" class="bd-name" data-node="${esc(b.node.key)}">${esc(b.node.name)}</button> <span class="muted">connects ${b.members.map((k) => esc(nameOf(k))).join(', ')}</span></li>`).join('') : '';
+  const metricLabel = METRICS.find((m) => m.id === state.metric).label.toLowerCase();
+
+  el.innerHTML = `
+    <header class="notes-head">
+      <div>
+        <p class="eyebrow">Matrix builder</p>
+        <h2>Your matrix</h2>
+        <p class="notes-sub">${state.members.length} artist${state.members.length === 1 ? '' : 's'} · distance = difference in ${esc(metricLabel)}</p>
+      </div>
+    </header>
+    <section>
+      <h3>Distance by</h3>
+      <div class="chips" role="group" aria-label="Distance by">${metricChips}</div>
+      <p class="hint">${esc(METRIC_HELP[state.metric])} ${tier('E', 'computed by MusicMap from Deezer and MusicBrainz data')}</p>
+    </section>
+    <section>
+      <h3>Artists in the matrix</h3>
+      <div class="chips">${members || '<span class="hint">None yet.</span>'}</div>
+      <p class="hint">Add more from any crate with <b>+ Add to matrix</b>. Your matrix is saved in this browser, and the page link shares it.</p>
+    </section>
+    ${grid ? `<section>
+      <h3>Closeness grid</h3>
+      <p class="hint">0 = nothing in common, 100 = nearly identical, by ${esc(metricLabel)}. Hover a cell for the full breakdown.</p>
+      ${grid}
+    </section>` : datas.length === 1 ? '<section><p class="hint">Add a second artist to start measuring distance.</p></section>' : ''}
+    ${closest.length ? `<section>
+      <h3>Closest pairs</h3>
+      <ol class="mx-pairs">${closest.slice(0, 3).map(pairLine).join('')}</ol>
+      ${closest.length > 3 ? `<h3>Furthest apart</h3><ol class="mx-pairs">${closest.slice(-2).reverse().map(pairLine).join('')}</ol>` : ''}
+    </section>` : ''}
+    ${bridges ? `<section>
+      <h3>Bridge artists</h3>
+      <p class="hint">Records in the crates of two or more of your artists ${tier('E', 'Deezer related artists + ListenBrainz')}. Good candidates for collabs, shared bills and ad targeting.</p>
+      <ul class="mx-bridges">${bridges}</ul>
+    </section>` : ''}
+    <footer class="credits">
+      <p><strong>How the distance works</strong> · Vibe: shared MusicBrainz sound tags. Genre: Deezer release genres blended with MusicBrainz genre tags. Fanbase: overlap between the artists\u2019 related-artist crates. Overall: fanbase 35%, vibe 30%, genre 20%, audience size 15%. Positions are a best-fit flat map of all the distances, so with many artists some distances bend a little; the grid holds the exact numbers.</p>
+    </footer>`;
+
+  el.querySelectorAll('[data-metric]').forEach((b) => b.addEventListener('click', () => {
+    state.metric = b.dataset.metric;
+    renderMatrixView();
+  }));
+  el.querySelectorAll('[data-remove-member]').forEach((b) => b.addEventListener('click', () => removeMember(Number(b.dataset.removeMember))));
+  el.querySelectorAll('[data-node]').forEach((b) => b.addEventListener('click', () => {
+    const n = mx.nodes.find((x) => x.key === b.dataset.node);
+    if (n) selectRecord(n);
+  }));
+  $('#panel-tracks').innerHTML = '<p class="hint">Open an artist from the matrix (Dig into) to see their tracklist.</p>';
+}
+
+const METRIC_HELP = {
+  overall: 'Overall style: fanbase overlap, sound, genre and audience size combined.',
+  vibe: 'Vibe: how many sound tags (e.g. cloud rap, drill, shoegaze) two artists share.',
+  genre: 'Genre: how alike their release genres and genre tags are.',
+  fanbase: 'Fanbase: how much their related-artist crates overlap, a stand-in for shared listeners until the paste box adds cities.',
+};
+
 // ---------- search ----------
 // Rule: artists whose name matches what was typed come first, biggest
 // audience first, so Enter without choosing goes to the most-streamed one.
@@ -590,7 +885,16 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setSelecte
 
 // ---------- start ----------
 setMode(state.mode);
+updateMatrixCount();
 const initial = readHash();
-if (initial && (initial.genre != null || initial.peers.length)) load(initial, { pushTrail: true });
+if (initial && initial.matrix) {
+  // A shared matrix link replaces this browser's matrix only if it differs.
+  const known = new Map(state.members.map((m) => [memberKey(m), m]));
+  state.members = initial.matrix.map((m) => known.get(memberKey(m)) || m);
+  state.metric = METRICS.some((m) => m.id === initial.metric) ? initial.metric : 'overall';
+  saveMembers(state.members);
+  updateMatrixCount();
+  openMatrix();
+} else if (initial && (initial.genre != null || initial.peers.length)) load(initial, { pushTrail: true });
 else if (initial) chooseArtist([initial.id], { pushTrail: true });
 else $('#landing').hidden = false;

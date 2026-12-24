@@ -248,8 +248,18 @@ export async function previewFor(node) {
   await resolveToDeezer(node);
   if (!node.dzId) return null;
   if (node._preview) return node._preview;
-  const top = await getTop(node.dzId, 3).catch(() => []);
-  const t = top.find((x) => x.preview);
-  node._preview = t ? { url: t.preview, title: t.title } : null;
+  node._preview = await mostStreamed(node.dzId);
   return node._preview;
+}
+
+// The artist's most-streamed song: highest all-time Deezer rank among songs
+// where they are the main artist (Deezer's "top" list is ordered by current
+// popularity and includes features on other artists' songs).
+export async function mostStreamed(artistId) {
+  const top = await getTop(artistId, 25).catch(() => []);
+  const withPreview = top.filter((t) => t.preview);
+  const own = withPreview.filter((t) => t.artist && t.artist.id === artistId);
+  const pool = own.length ? own : withPreview;
+  const best = pool.sort((a, b) => (b.rank || 0) - (a.rank || 0))[0];
+  return best ? { url: best.preview, title: best.title } : null;
 }
