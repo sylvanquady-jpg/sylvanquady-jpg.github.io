@@ -8,14 +8,19 @@ const MB = 'https://musicbrainz.org/ws/2';
 const LB_SIMILAR = 'https://labs.api.listenbrainz.org/similar-artists/json';
 const LB_ALGO = 'session_based_days_7500_session_300_contribution_5_threshold_10_limit_100_filter_True_skip_30';
 
-let mbLast = 0;
-async function mbFetch(url) {
-  const wait = Math.max(0, mbLast + 1100 - Date.now());
-  if (wait) await new Promise((r) => setTimeout(r, wait));
-  mbLast = Date.now();
-  const res = await fetch(url, { headers: { Accept: 'application/json' } });
-  if (!res.ok) throw new Error(`MusicBrainz ${res.status}`);
-  return res.json();
+// All MusicBrainz calls go through one chain, at most one per ~1.1 seconds.
+let mbChain = Promise.resolve();
+export function mbFetch(url) {
+  const run = mbChain.then(async () => {
+    for (let attempt = 0; ; attempt++) {
+      await new Promise((r) => setTimeout(r, attempt ? 2500 * attempt : 1100));
+      const res = await fetch(url, { headers: { Accept: 'application/json' } });
+      if (res.ok) return res.json();
+      if (res.status !== 503 || attempt >= 2) throw new Error(`MusicBrainz ${res.status}`);
+    }
+  });
+  mbChain = run.catch(() => {});
+  return run;
 }
 
 export const norm = (s) => (s || '')

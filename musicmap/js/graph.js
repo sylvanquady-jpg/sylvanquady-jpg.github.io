@@ -183,6 +183,33 @@ export function createCrate(svgEl, { onHover, onLeave, onSelect, onDig }) {
     };
     sim.on('end.fit', fit);
     setTimeout(fit, 1800);
+    applyAnnotations();
+    highlight();
+  }
+
+  // Mode overlays. Analyze: overlap score under each record. Explore: a
+  // colored ring per theme (scene / mood / rising / wildcard).
+  let annot = null;
+  function applyAnnotations() {
+    if (!annot) return;
+    const sel = nodeLayer.selectAll('g.record').filter((d) => d.role === 'record');
+    sel.attr('class', (d) => {
+      const base = `record role-${d.role}`;
+      const theme = annot.mode === 'explore' ? ` theme-${annot.themeOf.get(d.key) || 'wild'}` : '';
+      return base + theme;
+    });
+    sel.each(function (d) {
+      const g = d3.select(this);
+      const r = radius(d);
+      let label = g.select('text.score-badge');
+      if (label.empty()) label = g.append('text').attr('class', 'score-badge');
+      const score = annot.scores.get(d.key);
+      label.attr('y', r + (d.shared > 1 ? 40 : 27))
+        .text(annot.mode === 'analyze' && score != null ? `overlap ${score}` : '');
+      let ring = g.select('circle.theme-ring');
+      if (ring.empty()) ring = g.insert('circle', ':first-child').attr('class', 'theme-ring');
+      ring.attr('r', r + 6);
+    });
     highlight();
   }
 
@@ -194,6 +221,7 @@ export function createCrate(svgEl, { onHover, onLeave, onSelect, onDig }) {
 
   return {
     render,
+    annotate(a) { annot = a; applyAnnotations(); },
     setSelected(key) { selectedKey = key; highlight(); },
     setPlaying(key) { playingKey = key; highlight(); },
     resize() {

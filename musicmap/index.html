@@ -23,6 +23,10 @@
     <input id="search" type="search" placeholder="Dig into any artist…" autocomplete="off">
     <ul class="results" id="search-results" role="listbox" hidden></ul>
   </div>
+  <div class="mode-toggle" role="radiogroup" aria-label="Mode">
+    <button type="button" role="radio" data-mode="analyze" aria-checked="true">Analyze</button>
+    <button type="button" role="radio" data-mode="explore" aria-checked="false" tabindex="-1">Explore</button>
+  </div>
   <div class="topbar-actions">
     <button id="sound" class="btn btn-ghost" type="button" aria-pressed="false"><span aria-hidden="true">♪</span> <span class="sound-label">Sound off</span></button>
     <a class="btn btn-ghost hide-sm" href="../">Sylvan's analyses</a>
@@ -41,6 +45,9 @@
     <div id="suggestions" class="chips chips-center" aria-label="Try one of these"></div>
   </section>
 
+ <div class="legend" aria-hidden="true">
+    <span><i class="lg-scene"></i>Same scene</span><span><i class="lg-mood"></i>Same mood</span><span><i class="lg-rising"></i>Rising peers</span><span><i class="lg-wild"></i>Wildcards</span>
+  </div>
   <div id="status" class="status" role="status" aria-live="polite" hidden></div>
   <section id="empty" class="empty" hidden></section>
   <div id="card" class="card" role="region" aria-label="Selected record" hidden></div>

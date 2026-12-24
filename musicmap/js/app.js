@@ -3,6 +3,8 @@ import { buildCrate, tracklist, previewFor, resolveToDeezer, nameCandidates } fr
 import { createCrate } from './graph.js';
 import * as audio from './audio.js';
 import { norm } from './listenbrainz.js';
+import { mbProfile, loadVibes } from './tags.js';
+import { buildBreakdown } from './breakdown.js';
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -16,7 +18,15 @@ const state = {
   selected: null,
   tracks: [],
   loadToken: 0,
+  profiles: new Map(),
+  breakdown: null,
+  mode: initialMode(),
 };
+
+function initialMode() {
+  const m = new URLSearchParams(location.hash.slice(1)).get('m') || localStorage.getItem('musicmap.mode');
+  return m === 'explore' ? 'explore' : 'analyze';
+}
 
 // ---------- crate ----------
 const crate = createCrate($('#crate'), {
@@ -72,6 +82,7 @@ function writeHash(s) {
   p.set('a', s.id);
   if (s.genre != null) p.set('g', s.genre);
   if (s.peers.length) p.set('p', s.peers.join(','));
+  if (state.mode === 'explore') p.set('m', 'explore');
   const h = `#${p.toString()}`;
   if (location.hash !== h) history.replaceState(null, '', h);
 }
@@ -98,8 +109,11 @@ async function load(s, { pushTrail = false } = {}) {
     else if (state.trail.length) state.trail[state.trail.length - 1] = entry;
     else state.trail.push(entry);
     renderTrail();
+    state.profiles = new Map();
+    state.breakdown = null;
     crate.render(model);
     renderNotes(model);
+    loadProfiles(model, token);
     document.title = `${model.artist.name} — MusicMap`;
     hideStatus();
     if (model.nodes.length <= 1 + model.peers.length && !model.peers.length) {
@@ -298,7 +312,6 @@ function tier(t, title) {
 
 function renderNotes(model) {
   const a = model.artist;
-  const records = model.nodes.filter((n) => n.role === 'record').sort((x, y) => y.score - x.score);
   const mixBars = model.mix.mix.slice(0, 4).map((g) => `
     <div class="bar-row"><span>${esc(g.name)}</span><span class="bar"><span style="width:${Math.round(g.share * 100)}%"></span></span><span>${Math.round(g.share * 100)}%</span></div>`).join('');
   const genreChips = model.mix.mixed ? `
@@ -335,18 +348,12 @@ function renderNotes(model) {
       </div>
     </section>
     <section>
-      <h3>Fans also dig</h3>
-      <p class="hint">Ranked by how many anchors share them and whether two sources agree. ${model.lb ? `ListenBrainz listening data confirmed (${model.lb.overlap} names agree with Deezer).` : 'ListenBrainz couldn\u2019t confirm a match for this artist, so Deezer only.'}</p>
-      <ol class="crate-list">
-        ${records.slice(0, 15).map((r) => `
-          <li><button type="button" data-node="${esc(r.key)}">${esc(r.name)}</button>
-            <span class="badges">${r.shared > 1 ? `<span class="badge badge-shared">×${r.shared}</span>` : ''}${r.sources.has('deezer') ? '<span class="badge">DZ</span>' : ''}${r.sources.has('listenbrainz') ? '<span class="badge">LB</span>' : ''}</span>
-          </li>`).join('') || '<li class="hint">Nothing in the crate yet.</li>'}
-      </ol>
+      <h3 id="breakdown-title">Fans also gravitate toward</h3>
+      <div id="breakdown"></div>
     </section>
     <section class="coming">
       <h3>Coming next in the liner notes</h3>
-      <p class="hint">Confirmed / Predicted / Longshot markets, the tour routing map, market mirroring, stickiness, personas and what-next moves. The paste box for Spotify cities lands with them.</p>
+      <p class="hint">The paste box for Spotify cities (which also unlocks shared listener cities here), then Confirmed / Predicted / Longshot markets, the tour routing map, market mirroring, stickiness, personas and what-next moves.</p>
     </section>
     <footer class="credits">
       <p><strong>Credits</strong> · Data: Deezer API, MusicBrainz, ListenBrainz (CC0). ${tier('M', 'measured')} Measured · ${tier('E', 'estimated')} Estimated · ${tier('I', 'inferred')} Inferred</p>
@@ -359,10 +366,8 @@ function renderNotes(model) {
   $('#panel-notes').querySelectorAll('[data-remove-peer]').forEach((b) => b.addEventListener('click', () => {
     setPeers(current().peers.filter((p) => p !== Number(b.dataset.removePeer)));
   }));
-  $('#panel-notes').querySelectorAll('[data-node]').forEach((b) => b.addEventListener('click', () => {
-    const n = model.nodes.find((x) => x.key === b.dataset.node);
-    if (n) selectRecord(n);
-  }));
+  renderBreakdown();
+
   attachSearch($('#peer-search'), $('#peer-results'), (artist) => {
     const c = current();
     if (artist.id === c.id || c.peers.includes(artist.id)) return;
@@ -393,6 +398,115 @@ function renderTracks(model) {
     const tr = t.find((x) => String(x.id) === b.dataset.track);
     const key = `track:${tr.id}`;
     if (audio.playingKey() === key) audio.stop(); else audio.play(tr.preview, key);
+  }));
+}
+
+// ---------- analyze / explore ----------
+function setMode(mode) {
+  state.mode = mode;
+  localStorage.setItem('musicmap.mode', mode);
+  document.body.dataset.mode = mode;
+  document.querySelectorAll('[data-mode]').forEach((b) => {
+    b.setAttribute('aria-checked', String(b.dataset.mode === mode));
+    b.tabIndex = b.dataset.mode === mode ? 0 : -1;
+  });
+  const c = current();
+  if (c) writeHash(c);
+  renderBreakdown();
+}
+document.querySelectorAll('[data-mode]').forEach((b) => {
+  b.addEventListener('click', () => setMode(b.dataset.mode));
+  b.addEventListener('keydown', (e) => {
+    if (['ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      const next = state.mode === 'analyze' ? 'explore' : 'analyze';
+      setMode(next);
+      document.querySelector(`[data-mode="${next}"]`).focus();
+    }
+  });
+});
+
+// Look up sound tags + hometown for the anchors first, then the records in
+// overlap order, re-rendering the breakdown as results arrive.
+async function loadProfiles(model, token) {
+  const anchors = [model.center, ...model.peers];
+  const records = model.nodes.filter((n) => n.role === 'record')
+    .sort((a, b) => b.score - a.score).slice(0, 24);
+  const queue = [...anchors, ...records];
+  state.profileProgress = { done: 0, total: queue.length };
+  renderBreakdown();
+  await loadVibes();
+  let pending;
+  const schedule = () => {
+    if (pending) return;
+    pending = setTimeout(() => { pending = null; if (token === state.loadToken) renderBreakdown(); }, 350);
+  };
+  for (const n of queue) {
+    if (token !== state.loadToken) return;
+    const p = await mbProfile(n.name, model.genre).catch(() => null);
+    if (token !== state.loadToken) return;
+    state.profiles.set(n.key, p);
+    state.profileProgress = { done: state.profiles.size, total: queue.length };
+    schedule();
+  }
+}
+
+function renderBreakdown() {
+  const el = $('#breakdown');
+  const model = state.model;
+  if (!el || !model) return;
+  const bd = buildBreakdown(model, state.profiles);
+  state.breakdown = bd;
+  crate.annotate({
+    mode: state.mode,
+    scores: new Map(bd.rows.map((r) => [r.key, r.score])),
+    themeOf: bd.themeOf,
+  });
+  const prog = state.profileProgress && state.profileProgress.done < state.profileProgress.total
+    ? `<p class="hint loading-tags"><span class="mini-record" aria-hidden="true"></span> Reading sound tags… ${state.profileProgress.done}/${state.profileProgress.total}</p>` : '';
+  if (!bd.rows.length) {
+    el.innerHTML = '<p class="hint">Nothing in the crate yet. Add a peer to fill it.</p>';
+    return;
+  }
+  const why = (r) => {
+    const lines = [];
+    if (r.sharedVibes.length) lines.push(`<li><b>Shared sound</b> ${esc(r.sharedVibes.join(' · '))} ${tier('I', 'from shared MusicBrainz tags, described with MusicMap’s vibe table')}</li>`);
+    else if (r.ownVibes.length) lines.push(`<li><b>Their sound</b> ${esc(r.ownVibes.join(' · '))} ${tier('I', 'from MusicBrainz tags, described with MusicMap’s vibe table')}</li>`);
+    if (r.sharedTags.length) lines.push(`<li><b>Shared tags</b> ${r.sharedTags.map((t) => `<span class="tagchip">${esc(t)}</span>`).join('')}${r.sharedWith ? ` <span class="muted">with ${esc(r.sharedWith)}</span>` : ''} ${tier('M', 'MusicBrainz community tags')}</li>`);
+    else if (r.ownTags.length) lines.push(`<li><b>Tags</b> ${r.ownTags.map((t) => `<span class="tagchip">${esc(t)}</span>`).join('')} ${tier('M', 'MusicBrainz community tags')}</li>`);
+    if (r.scene) lines.push(`<li><b>Shared scene</b> ${esc(r.scene.town)}, like ${esc(r.scene.with)} ${tier('M', 'MusicBrainz hometown (begin area)')}</li>`);
+    else if (r.hometown) lines.push(`<li><b>From</b> ${esc(r.hometown)} ${tier('M', 'MusicBrainz hometown (begin area)')}</li>`);
+    if (!lines.length) lines.push(`<li class="muted">${r.busy ? 'MusicBrainz was busy, so no tags this time. Reload to retry.' : r.loaded ? 'No sound tags on MusicBrainz yet.' : 'Reading tags…'}</li>`);
+    return `<ul class="why">${lines.join('')}</ul>`;
+  };
+  const row = (r, { showScore }) => `
+    <li class="bd-row">
+      <div class="bd-head">
+        <button type="button" class="bd-name" data-node="${esc(r.key)}">${esc(r.name)}</button>
+        ${showScore ? `<span class="overlap" title="Overlap strength (Estimated): shared anchors, related-artist rank, and source agreement"><span class="overlap-bar"><span style="width:${r.score}%"></span></span>${r.score}</span>` : (r.rising ? '<span class="badge badge-rising">rising</span>' : '')}
+      </div>
+      ${why(r)}
+    </li>`;
+
+  if (state.mode === 'analyze') {
+    $('#breakdown-title').textContent = 'Fans also gravitate toward · by overlap';
+    el.innerHTML = `
+      <p class="hint">Ranked by overlap strength ${tier('E', 'shared anchors 55%, Deezer related rank 30%, Deezer + ListenBrainz agreement 15%')} out of 100. Shared listener cities arrive with the paste box. ${model.lb ? `ListenBrainz confirmed (${model.lb.overlap} names agree with Deezer).` : ''}</p>
+      ${prog}
+      <ol class="bd-list">${bd.rows.slice(0, 15).map((r) => row(r, { showScore: true })).join('')}</ol>`;
+  } else {
+    $('#breakdown-title').textContent = 'Fans also gravitate toward · by theme';
+    el.innerHTML = `
+      <p class="hint">Grouped by scene, mood and momentum. An artist can sit in more than one theme.</p>
+      ${prog}
+      ${bd.themes.map((t) => `
+        <div class="theme theme-${t.id}">
+          <h4><span class="theme-dot" aria-hidden="true"></span>${esc(t.title)} <span class="theme-sub">${esc(t.sub)}</span></h4>
+          <ol class="bd-list">${t.rows.slice(0, 8).map((r) => row(r, { showScore: false })).join('')}</ol>
+        </div>`).join('')}`;
+  }
+  el.querySelectorAll('[data-node]').forEach((b) => b.addEventListener('click', () => {
+    const n = model.nodes.find((x) => x.key === b.dataset.node);
+    if (n) selectRecord(n);
   }));
 }
 
@@ -475,6 +589,7 @@ $('#crate').addEventListener('click', () => setSelected(null));
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setSelected(null); });
 
 // ---------- start ----------
+setMode(state.mode);
 const initial = readHash();
 if (initial && (initial.genre != null || initial.peers.length)) load(initial, { pushTrail: true });
 else if (initial) chooseArtist([initial.id], { pushTrail: true });
