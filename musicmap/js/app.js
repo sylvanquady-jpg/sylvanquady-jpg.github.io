@@ -1,0 +1,425 @@
+import { searchArtists, GENRES } from './deezer.js';
+import { buildCrate, tracklist, previewFor, resolveToDeezer } from './crate.js';
+import { createCrate } from './graph.js';
+import * as audio from './audio.js';
+import { norm } from './listenbrainz.js';
+
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => (n == null ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e4 ? `${Math.round(n / 1e3)}K` : n.toLocaleString());
+
+const SUGGESTIONS = ['Neek', 'redveil', 'Veeze', 'Astrus', 'Sha Crow', 'Larry June'];
+
+const state = {
+  model: null,
+  trail: [],         // [{id, name, genre, peers}]
+  selected: null,
+  tracks: [],
+  loadToken: 0,
+};
+
+// ---------- crate ----------
+const crate = createCrate($('#crate'), {
+  onHover: async (d) => {
+    if (!audio.isEnabled() || matchMedia('(hover: none)').matches) return;
+    const p = await previewFor(d);
+    if (p) audio.play(p.url, d.key);
+  },
+  onLeave: (d) => {
+    if (matchMedia('(hover: none)').matches) return;
+    if (audio.playingKey() === d.key) audio.stop();
+  },
+  onSelect: (d) => {
+    if (d.role === 'center') { openTab('tracks'); flipSleeve(); return; }
+    selectRecord(d);
+  },
+  onDig: (d) => dig(d),
+});
+
+audio.onChange(({ enabled, playing }) => {
+  const btn = $('#sound');
+  btn.setAttribute('aria-pressed', String(audio.isEnabled()));
+  btn.querySelector('.sound-label').textContent = audio.isEnabled() ? 'Sound on' : 'Sound off';
+  crate.setPlaying(playing ?? null);
+  document.querySelectorAll('[data-play-key]').forEach((el) => {
+    el.classList.toggle('is-playing', el.dataset.playKey === playing);
+  });
+  if (enabled === undefined) return;
+});
+
+window.addEventListener('pointerdown', () => audio.enable(), { once: true });
+$('#sound').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (audio.isEnabled()) audio.disable(); else audio.enable();
+});
+
+window.addEventListener('resize', () => crate.resize());
+
+// ---------- URL state ----------
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const id = Number(p.get('a'));
+  if (!id) return null;
+  return {
+    id,
+    genre: p.get('g') ? Number(p.get('g')) : null,
+    peers: (p.get('p') || '').split(',').map(Number).filter(Boolean),
+  };
+}
+
+function writeHash(s) {
+  const p = new URLSearchParams();
+  p.set('a', s.id);
+  if (s.genre != null) p.set('g', s.genre);
+  if (s.peers.length) p.set('p', s.peers.join(','));
+  const h = `#${p.toString()}`;
+  if (location.hash !== h) history.replaceState(null, '', h);
+}
+
+// ---------- loading ----------
+async function load(s, { pushTrail = false } = {}) {
+  const token = ++state.loadToken;
+  writeHash(s);
+  audio.stop();
+  setSelected(null);
+  showStatus('Pulling the record…');
+  $('#landing').hidden = true;
+  try {
+    const model = await buildCrate({
+      centerId: s.id,
+      genre: s.genre,
+      peerIds: s.peers,
+      onProgress: (msg) => { if (token === state.loadToken) showStatus(msg); },
+    });
+    if (token !== state.loadToken) return;
+    state.model = model;
+    const entry = { id: s.id, name: model.artist.name, genre: s.genre, peers: s.peers };
+    if (pushTrail) state.trail.push(entry);
+    else if (state.trail.length) state.trail[state.trail.length - 1] = entry;
+    else state.trail.push(entry);
+    renderTrail();
+    crate.render(model);
+    renderNotes(model);
+    document.title = `${model.artist.name} — MusicMap`;
+    hideStatus();
+    if (model.nodes.length <= 1 + model.peers.length && !model.peers.length) {
+      showEmpty(model);
+    } else {
+      $('#empty').hidden = true;
+    }
+    state.tracks = await tracklist(s.id, model.albums, model.genre, model.mix.mixed);
+    if (token === state.loadToken) renderTracks(model);
+  } catch (err) {
+    if (token !== state.loadToken) return;
+    showStatus(`Couldn\u2019t load that record (${esc(err.message)}). Try again in a moment.`, true);
+  }
+}
+
+function current() { return state.trail[state.trail.length - 1]; }
+
+function dig(node) {
+  resolveToDeezer(node).then((n) => {
+    if (!n.dzId) { toast(`Couldn\u2019t find ${n.name} on Deezer to dig into.`); return; }
+    load({ id: n.dzId, genre: null, peers: [] }, { pushTrail: true });
+  });
+}
+
+function setPeers(peers) {
+  const c = current();
+  load({ id: c.id, genre: c.genre, peers });
+}
+
+// ---------- status / empty / toast ----------
+function showStatus(msg, isError = false) {
+  const el = $('#status');
+  el.hidden = false;
+  el.classList.toggle('is-error', isError);
+  el.innerHTML = isError ? msg : `<span class="mini-record" aria-hidden="true"></span>${esc(msg)}`;
+}
+function hideStatus() { $('#status').hidden = true; }
+
+function showEmpty(model) {
+  const el = $('#empty');
+  el.hidden = false;
+  const name = esc(model.artist.name);
+  el.innerHTML = `
+    <h2>The crate is empty for ${name}</h2>
+    <p>${model.dropped ? `Deezer\u2019s related artists for this profile didn\u2019t match ${name}\u2019s ${esc(GENRES[model.genre] || '')} releases (${model.dropped} filtered out), which usually means several artists share the name.` : 'Deezer has no related artists for this profile yet.'}</p>
+    <p><strong>Add a peer you know</strong>, an artist with a similar sound, and the crate fills with their neighbors. Records shared by several peers rise to the top.</p>
+    <button class="btn" type="button" data-focus-peer>Add a peer</button>`;
+  el.querySelector('[data-focus-peer]').addEventListener('click', () => { openTab('notes'); $('#peer-search').focus(); });
+}
+
+let toastTimer;
+function toast(msg) {
+  const el = $('#toast');
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 3500);
+}
+
+// ---------- trail ----------
+function renderTrail() {
+  const el = $('#trail');
+  el.innerHTML = state.trail.map((t, i) => {
+    const last = i === state.trail.length - 1;
+    return `${i ? '<span class="trail-sep" aria-hidden="true">→</span>' : ''}<button type="button" class="trail-step${last ? ' is-current' : ''}" data-step="${i}" ${last ? 'aria-current="step"' : ''}>${esc(t.name)}</button>`;
+  }).join('');
+  el.hidden = state.trail.length === 0;
+  el.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+    const i = Number(b.dataset.step);
+    if (i === state.trail.length - 1) return;
+    const step = state.trail[i];
+    state.trail = state.trail.slice(0, i + 1);
+    load(step);
+  }));
+}
+
+// ---------- selected record card ----------
+function setSelected(d) {
+  state.selected = d;
+  crate.setSelected(d ? d.key : null);
+  const card = $('#card');
+  if (!d) { card.hidden = true; return; }
+  const c = current();
+  const isPeer = d.role === 'peer';
+  const src = [...(d.sources || [])].filter((x) => x !== 'peer');
+  card.hidden = false;
+  card.innerHTML = `
+    <div class="card-art">${d.picture ? `<img src="${esc(d.picture)}" alt="">` : `<span>${esc((d.name || '?')[0])}</span>`}</div>
+    <div class="card-body">
+      <div class="card-name">${esc(d.name)}</div>
+      <div class="card-meta">
+        ${d.fans != null ? `<span>${fmt(d.fans)} Deezer fans <span class="tier tier-m" title="Measured: from Deezer">M</span></span>` : ''}
+        ${d.shared > 1 ? `<span>shared by ${d.shared} of your anchors</span>` : ''}
+        ${src.length ? `<span>via ${src.map((s) => (s === 'listenbrainz' ? 'ListenBrainz' : 'Deezer')).join(' + ')}</span>` : ''}
+      </div>
+      <div class="card-actions">
+        <button type="button" class="btn btn-ghost" data-act="play" data-play-key="${esc(d.key)}">▶ Preview</button>
+        <button type="button" class="btn" data-act="dig">Dig into ▸</button>
+        <button type="button" class="btn btn-ghost" data-act="peer">${isPeer ? '− Remove peer' : '+ Add as peer'}</button>
+      </div>
+    </div>
+    <button type="button" class="card-close" aria-label="Close">×</button>`;
+  card.querySelector('.card-close').addEventListener('click', () => setSelected(null));
+  card.querySelector('[data-act="dig"]').addEventListener('click', () => dig(d));
+  card.querySelector('[data-act="play"]').addEventListener('click', async () => {
+    audio.enable();
+    if (audio.playingKey() === d.key) { audio.stop(); return; }
+    const p = await previewFor(d);
+    if (p) audio.play(p.url, d.key); else toast('No preview available for this artist.');
+  });
+  card.querySelector('[data-act="peer"]').addEventListener('click', async () => {
+    if (isPeer) { setPeers(c.peers.filter((p) => p !== d.dzId)); return; }
+    const n = await resolveToDeezer(d);
+    if (!n.dzId) { toast(`Couldn\u2019t find ${n.name} on Deezer.`); return; }
+    if (!c.peers.includes(n.dzId)) setPeers([...c.peers, n.dzId]);
+  });
+}
+
+function selectRecord(d) {
+  setSelected(d);
+  if (matchMedia('(hover: none)').matches && audio.isEnabled()) {
+    previewFor(d).then((p) => { if (p) audio.play(p.url, d.key); });
+  }
+}
+
+// ---------- sleeve panel ----------
+function openTab(name) {
+  document.querySelectorAll('.tab').forEach((t) => {
+    const on = t.dataset.tab === name;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+  });
+  document.querySelectorAll('.tabpanel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
+  document.body.classList.add('sleeve-open');
+}
+document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => openTab(t.dataset.tab)));
+$('#sleeve-toggle').addEventListener('click', () => document.body.classList.toggle('sleeve-open'));
+
+function flipSleeve() {
+  const s = $('#sleeve');
+  s.classList.remove('flip');
+  void s.offsetWidth;
+  s.classList.add('flip');
+}
+
+function tier(t, title) {
+  const map = { M: 'Measured', E: 'Estimated', I: 'Inferred' };
+  return `<span class="tier tier-${t.toLowerCase()}" title="${esc(map[t])}: ${esc(title)}">${t}</span>`;
+}
+
+function renderNotes(model) {
+  const a = model.artist;
+  const records = model.nodes.filter((n) => n.role === 'record').sort((x, y) => y.score - x.score);
+  const mixBars = model.mix.mix.slice(0, 4).map((g) => `
+    <div class="bar-row"><span>${esc(g.name)}</span><span class="bar"><span style="width:${Math.round(g.share * 100)}%"></span></span><span>${Math.round(g.share * 100)}%</span></div>`).join('');
+  const genreChips = model.mix.mixed ? `
+    <div class="warn">
+      <strong>Shared name.</strong> This Deezer profile mixes releases across genres, which usually means several artists named ${esc(a.name)} share it.
+      ${model.chosenBy === 'user' ? 'Showing the one you picked.' : `Showing the most-streamed one by default (${esc(GENRES[model.genre] || '')}, ranked by Deezer plays ${tier('E', 'Deezer track popularity, summed by genre')}).`} Switch:
+      <div class="chips">${model.mix.mix.filter((g) => g.share >= 0.12).map((g) => `<button type="button" class="chip${g.id === model.genre ? ' is-on' : ''}" data-genre="${g.id}">${esc(g.name)}</button>`).join('')}</div>
+    </div>` : '';
+  const peers = model.peers.map((p) => `<span class="chip is-peer">${esc(p.name)}<button type="button" aria-label="Remove ${esc(p.name)}" data-remove-peer="${p.dzId}">×</button></span>`).join('');
+
+  $('#panel-notes').innerHTML = `
+    <header class="notes-head">
+      ${a.picture_medium ? `<img src="${esc(a.picture_medium)}" alt="" class="notes-art">` : ''}
+      <div>
+        <p class="eyebrow">On the turntable</p>
+        <h2>${esc(a.name)}</h2>
+        <p class="notes-sub">${fmt(a.nb_fan)} Deezer fans ${tier('M', 'Deezer artist profile')} · ${(model.albums.total ?? model.mix.total).toLocaleString()} releases</p>
+      </div>
+    </header>
+    ${genreChips}
+    <section>
+      <h3>Sound profile</h3>
+      <p class="hint">Genre mix of releases on this profile ${tier('M', 'Deezer release genres')}</p>
+      ${mixBars || '<p class="hint">No genre data.</p>'}
+    </section>
+    <section>
+      <h3>Benchmark peers</h3>
+      <p class="hint">Add artists you know sound similar. Their crates merge with this one, and records shared between anchors rank higher.</p>
+      <div class="chips">${peers || '<span class="hint">No peers yet.</span>'}</div>
+      <div class="search-wrap">
+        <label class="sr-only" for="peer-search">Add a peer artist</label>
+        <input id="peer-search" type="search" placeholder="+ Add a peer artist" autocomplete="off">
+        <ul class="results" id="peer-results" role="listbox" hidden></ul>
+      </div>
+    </section>
+    <section>
+      <h3>Fans also dig</h3>
+      <p class="hint">Ranked by how many anchors share them and whether two sources agree. ${model.lb ? `ListenBrainz listening data confirmed (${model.lb.overlap} names agree with Deezer).` : 'ListenBrainz couldn\u2019t confirm a match for this artist, so Deezer only.'}</p>
+      <ol class="crate-list">
+        ${records.slice(0, 15).map((r) => `
+          <li><button type="button" data-node="${esc(r.key)}">${esc(r.name)}</button>
+            <span class="badges">${r.shared > 1 ? `<span class="badge badge-shared">×${r.shared}</span>` : ''}${r.sources.has('deezer') ? '<span class="badge">DZ</span>' : ''}${r.sources.has('listenbrainz') ? '<span class="badge">LB</span>' : ''}</span>
+          </li>`).join('') || '<li class="hint">Nothing in the crate yet.</li>'}
+      </ol>
+    </section>
+    <section class="coming">
+      <h3>Coming next in the liner notes</h3>
+      <p class="hint">Confirmed / Predicted / Longshot markets, the tour routing map, market mirroring, stickiness, personas and what-next moves. The paste box for Spotify cities lands with them.</p>
+    </section>
+    <footer class="credits">
+      <p><strong>Credits</strong> · Data: Deezer API, MusicBrainz, ListenBrainz (CC0). ${tier('M', 'measured')} Measured · ${tier('E', 'estimated')} Estimated · ${tier('I', 'inferred')} Inferred</p>
+    </footer>`;
+
+  $('#panel-notes').querySelectorAll('[data-genre]').forEach((b) => b.addEventListener('click', () => {
+    const c = current();
+    load({ id: c.id, genre: Number(b.dataset.genre), peers: c.peers });
+  }));
+  $('#panel-notes').querySelectorAll('[data-remove-peer]').forEach((b) => b.addEventListener('click', () => {
+    setPeers(current().peers.filter((p) => p !== Number(b.dataset.removePeer)));
+  }));
+  $('#panel-notes').querySelectorAll('[data-node]').forEach((b) => b.addEventListener('click', () => {
+    const n = model.nodes.find((x) => x.key === b.dataset.node);
+    if (n) selectRecord(n);
+  }));
+  attachSearch($('#peer-search'), $('#peer-results'), (artist) => {
+    const c = current();
+    if (artist.id === c.id || c.peers.includes(artist.id)) return;
+    setPeers([...c.peers, artist.id]);
+  });
+}
+
+function renderTracks(model) {
+  const t = state.tracks;
+  const side = (list, label, offset) => `
+    <h3 class="side">${label}</h3>
+    <ol class="tracks" start="${offset + 1}">
+      ${list.map((x) => `
+        <li>
+          <button type="button" class="track-play" data-play-key="track:${x.id}" data-track="${x.id}" ${x.preview ? '' : 'disabled'} aria-label="Preview ${esc(x.title)}">▶</button>
+          <span class="track-title">${esc(x.title)}</span>
+          <span class="track-album">${esc(x.album ? x.album.title : '')}</span>
+        </li>`).join('')}
+    </ol>`;
+  $('#panel-tracks').innerHTML = t.length ? `
+    <p class="eyebrow">${esc(model.artist.name)} · most played on Deezer</p>
+    ${side(t.slice(0, 5), 'Side A', 0)}
+    ${t.length > 5 ? side(t.slice(5, 10), 'Side B', 5) : ''}
+    <p class="hint">Song-by-song comparisons (like your peer picks per track) come with the liner-notes engine.</p>`
+    : '<p class="hint">No tracks found for this profile.</p>';
+  $('#panel-tracks').querySelectorAll('[data-track]').forEach((b) => b.addEventListener('click', () => {
+    audio.enable();
+    const tr = t.find((x) => String(x.id) === b.dataset.track);
+    const key = `track:${tr.id}`;
+    if (audio.playingKey() === key) audio.stop(); else audio.play(tr.preview, key);
+  }));
+}
+
+// ---------- search ----------
+// Rule: artists whose name matches what was typed come first, biggest
+// audience first, so Enter without choosing goes to the most-streamed one.
+function rankSameName(q, items) {
+  const key = norm(q);
+  const exact = items.filter((a) => norm(a.name) === key).sort((a, b) => (b.nb_fan || 0) - (a.nb_fan || 0));
+  const rest = items.filter((a) => norm(a.name) !== key);
+  return [...exact, ...rest];
+}
+
+function attachSearch(input, list, onPick) {
+  let timer;
+  let items = [];
+  let active = -1;
+  const close = () => { list.hidden = true; active = -1; input.setAttribute('aria-expanded', 'false'); };
+  const paint = () => {
+    list.innerHTML = items.map((a, i) => `
+      <li role="option" id="${list.id}-${i}" aria-selected="${i === active}" data-i="${i}">
+        ${a.picture_small ? `<img src="${esc(a.picture_small)}" alt="">` : '<span class="ph"></span>'}
+        <span class="r-name">${esc(a.name)}</span><span class="r-fans">${fmt(a.nb_fan)} fans</span>
+      </li>`).join('') || '<li class="hint">No matches</li>';
+    list.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    if (active >= 0) input.setAttribute('aria-activedescendant', `${list.id}-${active}`);
+    list.querySelectorAll('[data-i]').forEach((li) => li.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      pick(items[Number(li.dataset.i)]);
+    }));
+  };
+  const pick = (a) => { if (!a) return; close(); input.value = ''; onPick(a); };
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-controls', list.id);
+  input.setAttribute('aria-autocomplete', 'list');
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 2) { close(); return; }
+    timer = setTimeout(async () => {
+      try { items = rankSameName(q, await searchArtists(q, 8)).slice(0, 6); } catch { items = []; }
+      active = -1;
+      paint();
+    }, 250);
+  });
+  input.addEventListener('keydown', (e) => {
+    if (list.hidden) return;
+    if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); paint(); e.preventDefault(); }
+    if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); paint(); e.preventDefault(); }
+    if (e.key === 'Enter') { pick(items[Math.max(0, active)]); e.preventDefault(); }
+    if (e.key === 'Escape') close();
+  });
+  input.addEventListener('blur', () => setTimeout(close, 150));
+}
+
+attachSearch($('#search'), $('#search-results'), (a) => {
+  state.trail = [];
+  load({ id: a.id, genre: null, peers: [] }, { pushTrail: true });
+});
+
+$('#suggestions').innerHTML = SUGGESTIONS.map((s) => `<button type="button" class="chip" data-suggest="${esc(s)}">${esc(s)}</button>`).join('');
+$('#suggestions').querySelectorAll('[data-suggest]').forEach((b) => b.addEventListener('click', () => {
+  const input = $('#search');
+  input.value = b.dataset.suggest;
+  input.focus();
+  input.dispatchEvent(new Event('input'));
+}));
+
+$('#crate').addEventListener('click', () => setSelected(null));
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setSelected(null); });
+
+// ---------- start ----------
+const initial = readHash();
+if (initial) load(initial, { pushTrail: true });
+else $('#landing').hidden = false;
