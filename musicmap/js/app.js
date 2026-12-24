@@ -1,5 +1,5 @@
 import { searchArtists, GENRES } from './deezer.js';
-import { buildCrate, tracklist, previewFor, resolveToDeezer } from './crate.js';
+import { buildCrate, tracklist, previewFor, resolveToDeezer, nameCandidates } from './crate.js';
 import { createCrate } from './graph.js';
 import * as audio from './audio.js';
 import { norm } from './listenbrainz.js';
@@ -120,7 +120,53 @@ function current() { return state.trail[state.trail.length - 1]; }
 function dig(node) {
   resolveToDeezer(node).then((n) => {
     if (!n.dzId) { toast(`Couldn\u2019t find ${n.name} on Deezer to dig into.`); return; }
-    load({ id: n.dzId, genre: null, peers: [] }, { pushTrail: true });
+    chooseArtist([n.dzId], { pushTrail: true });
+  });
+}
+
+// When a name belongs to more than one artist (separate profiles, or one
+// profile mixing several), ask which one was meant before loading. The
+// most-streamed option is listed first and is used if the pop-up is closed.
+async function chooseArtist(ids, { pushTrail = false } = {}) {
+  showStatus('Checking who goes by that name…');
+  let cands = [];
+  try { cands = await nameCandidates(ids); } catch { cands = []; }
+  hideStatus();
+  if (cands.length <= 1) {
+    const c = cands[0];
+    load({ id: c ? c.id : ids[0], genre: c ? c.genre : null, peers: [] }, { pushTrail });
+    return;
+  }
+  const pick = await pickerDialog(cands);
+  load({ id: pick.id, genre: pick.genre, peers: [] }, { pushTrail });
+}
+
+function pickerDialog(cands) {
+  return new Promise((resolve) => {
+    const dlg = $('#picker');
+    const name = cands[0].name;
+    dlg.querySelector('#picker-sub').textContent = `More than one artist goes by \u201c${name}\u201d. Pick one to start digging.`;
+    const list = dlg.querySelector('#picker-list');
+    list.innerHTML = cands.map((c, i) => `
+      <li><button type="button" class="pick" data-i="${i}">
+        <span class="pick-art">${c.picture ? `<img src="${esc(c.picture)}" alt="">` : ''}</span>
+        <span class="pick-body">
+          <span class="pick-name">${esc(c.name)}${c.genreName ? ` <span class="pick-genre">${esc(c.genreName)}</span>` : ''}${i === 0 ? ' <span class="pick-top">Most streamed</span>' : ''}</span>
+          ${c.topTrack ? `<span class="pick-meta">Top song: \u201c${esc(c.topTrack)}\u201d</span>` : ''}
+          <span class="pick-meta">${c.fans != null ? `${fmt(c.fans)} Deezer fans` : `${c.releases} releases on a shared profile`}</span>
+        </span>
+      </button></li>`).join('');
+    let done = false;
+    const finish = (i) => {
+      if (done) return;
+      done = true;
+      if (dlg.open) dlg.close();
+      resolve(cands[i]);
+    };
+    list.querySelectorAll('[data-i]').forEach((b) => b.addEventListener('click', () => finish(Number(b.dataset.i))));
+    dlg.addEventListener('close', () => finish(0), { once: true });
+    dlg.showModal();
+    list.querySelector('[data-i="0"]').focus();
   });
 }
 
@@ -379,7 +425,13 @@ function attachSearch(input, list, onPick) {
       pick(items[Number(li.dataset.i)]);
     }));
   };
-  const pick = (a) => { if (!a) return; close(); input.value = ''; onPick(a); };
+  const pick = (a, explicit = true) => {
+    if (!a) return;
+    const q = input.value.trim();
+    close();
+    input.value = '';
+    onPick(a, { explicit, items, q });
+  };
   input.setAttribute('role', 'combobox');
   input.setAttribute('aria-controls', list.id);
   input.setAttribute('aria-autocomplete', 'list');
@@ -397,15 +449,18 @@ function attachSearch(input, list, onPick) {
     if (list.hidden) return;
     if (e.key === 'ArrowDown') { active = Math.min(items.length - 1, active + 1); paint(); e.preventDefault(); }
     if (e.key === 'ArrowUp') { active = Math.max(0, active - 1); paint(); e.preventDefault(); }
-    if (e.key === 'Enter') { pick(items[Math.max(0, active)]); e.preventDefault(); }
+    if (e.key === 'Enter') { pick(items[Math.max(0, active)], active >= 0); e.preventDefault(); }
     if (e.key === 'Escape') close();
   });
   input.addEventListener('blur', () => setTimeout(close, 150));
 }
 
-attachSearch($('#search'), $('#search-results'), (a) => {
+attachSearch($('#search'), $('#search-results'), (a, { explicit, items, q }) => {
   state.trail = [];
-  load({ id: a.id, genre: null, peers: [] }, { pushTrail: true });
+  // Picking a row is explicit about the profile; pressing Enter means "this
+  // name", so every profile with exactly that name is a candidate.
+  const same = explicit ? [] : items.filter((x) => norm(x.name) === norm(q)).slice(0, 3).map((x) => x.id);
+  chooseArtist(same.length ? same : [a.id], { pushTrail: true });
 });
 
 $('#suggestions').innerHTML = SUGGESTIONS.map((s) => `<button type="button" class="chip" data-suggest="${esc(s)}">${esc(s)}</button>`).join('');
@@ -421,5 +476,6 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') setSelecte
 
 // ---------- start ----------
 const initial = readHash();
-if (initial) load(initial, { pushTrail: true });
+if (initial && (initial.genre != null || initial.peers.length)) load(initial, { pushTrail: true });
+else if (initial) chooseArtist([initial.id], { pushTrail: true });
 else $('#landing').hidden = false;

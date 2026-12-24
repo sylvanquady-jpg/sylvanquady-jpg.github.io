@@ -157,6 +157,51 @@ export async function buildCrate({ centerId, genre = null, peerIds = [], onProgr
   };
 }
 
+// Everyone who might be meant by a name: one entry per Deezer profile, or one
+// per genre slice when a profile mixes several same-name artists. Sorted so
+// the most-streamed comes first (profiles by fans, slices by plays).
+export async function nameCandidates(ids) {
+  const out = [];
+  const profiles = await Promise.all(ids.map(async (id) => {
+    try {
+      const [artist, albums, top] = await Promise.all([getArtist(id), getAlbums(id), getTop(id, 50)]);
+      return { artist, albums, top };
+    } catch {
+      return null;
+    }
+  }));
+  profiles.filter(Boolean)
+    .sort((a, b) => (b.artist.nb_fan || 0) - (a.artist.nb_fan || 0))
+    .forEach(({ artist, albums, top }) => {
+      const mix = genreMix(albums);
+      const albumGenre = new Map(albums.map((a) => [a.id, a.genre_id]));
+      const famOf = (t) => {
+        const g = albumGenre.get(t.album && t.album.id);
+        return g == null || g < 1 ? null : genreFamily(g);
+      };
+      if (!mix.mixed) {
+        const t = top[0];
+        out.push({
+          id: artist.id, genre: null, name: artist.name, genreName: mix.mix[0] ? mix.mix[0].name : null,
+          picture: artist.picture_medium, fans: artist.nb_fan, topTrack: t ? t.title : null, plays: null,
+        });
+        return;
+      }
+      const slices = mix.mix.filter((g) => g.share >= 0.12 && g.n >= 3).map((g) => {
+        const tracks = top.filter((t) => famOf(t) === g.id);
+        return {
+          id: artist.id, genre: g.id, name: artist.name, genreName: g.name,
+          picture: tracks[0] && tracks[0].album ? tracks[0].album.cover_medium : artist.picture_medium,
+          fans: null, topTrack: tracks[0] ? tracks[0].title : null,
+          plays: tracks.reduce((s, t) => s + (t.rank || 0), 0),
+          releases: g.n,
+        };
+      }).sort((a, b) => b.plays - a.plays);
+      out.push(...slices);
+    });
+  return out;
+}
+
 // Sum Deezer popularity rank of the profile's most-played tracks per genre
 // family, as a stand-in for "streams" for each artist sharing the profile.
 async function playsByGenre(artistId, albums) {

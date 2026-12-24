@@ -61,6 +61,14 @@
   </aside>
 </main>
 
+<dialog id="picker" class="picker" aria-labelledby="picker-title" aria-describedby="picker-sub">
+  <form method="dialog" class="picker-close-form"><button class="card-close" aria-label="Close and use the most-streamed artist">×</button></form>
+  <p class="eyebrow">Shared name</p>
+  <h2 id="picker-title">Which of these artists did you mean?</h2>
+  <p id="picker-sub" class="hint"></p>
+  <ul id="picker-list" class="picker-list"></ul>
+</dialog>
+
 <script src="vendor/d3.min.js"></script>
 <script type="module" src="js/app.js"></script>
 </body>
