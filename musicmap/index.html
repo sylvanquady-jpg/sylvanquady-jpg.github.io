@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MusicMap — dig through any artist's audience</title>
+<meta name="description" content="Type in any artist and dig through the records their fans also play. A crate-digging audience explorer by Sylvan Quady.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Sans:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="./" aria-label="MusicMap home">
+    <span class="brand-disc" aria-hidden="true"></span>
+    <span class="brand-name">Music<em>Map</em></span>
+    <span class="brand-beta">beta</span>
+  </a>
+  <div class="search-wrap search-main">
+    <label class="sr-only" for="search">Search for an artist</label>
+    <input id="search" type="search" placeholder="Dig into any artist…" autocomplete="off">
+    <ul class="results" id="search-results" role="listbox" hidden></ul>
+  </div>
+  <div class="mode-toggle" role="radiogroup" aria-label="Mode">
+    <button type="button" role="radio" data-mode="analyze" aria-checked="true">Analyze</button>
+    <button type="button" role="radio" data-mode="explore" aria-checked="false" tabindex="-1">Explore</button>
+  </div>
+  <div class="topbar-actions">
+    <button id="sound" class="btn btn-ghost" type="button" aria-pressed="false"><span aria-hidden="true">♪</span> <span class="sound-label">Sound off</span></button>
+    <a class="btn btn-ghost hide-sm" href="../">Sylvan's analyses</a>
+  </div>
+</header>
+
+<nav id="trail" class="trail" aria-label="Dig trail" hidden></nav>
+
+<main class="stage">
+  <svg id="crate" role="img" aria-label="Record crate: the selected artist on a turntable, surrounded by related artists"></svg>
+
+  <section id="landing" class="landing" hidden>
+    <div class="landing-turntable" aria-hidden="true"><span></span></div>
+    <h1>Pull a record.<br><em>Start digging.</em></h1>
+    <p>Type any artist. Their record lands on the turntable, and the crate fills with what their fans also play. Hover to drop the needle, tap to pull a record, dig deeper from there.</p>
+    <div id="suggestions" class="chips chips-center" aria-label="Try one of these"></div>
+  </section>
+
+ <div class="legend" aria-hidden="true">
+    <span><i class="lg-scene"></i>Same scene</span><span><i class="lg-mood"></i>Same mood</span><span><i class="lg-rising"></i>Rising peers</span><span><i class="lg-wild"></i>Wildcards</span>
+  </div>
+  <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+  <section id="empty" class="empty" hidden></section>
+  <div id="card" class="card" role="region" aria-label="Selected record" hidden></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <aside id="sleeve" class="sleeve" aria-label="Record sleeve">
+    <button id="sleeve-toggle" class="sleeve-toggle" type="button" aria-label="Show or hide the record sleeve">Sleeve</button>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="notes" aria-selected="true" aria-controls="panel-notes">Liner notes</button>
+      <button class="tab" role="tab" data-tab="tracks" aria-selected="false" aria-controls="panel-tracks" tabindex="-1">Tracklist</button>
+    </div>
+    <div id="panel-notes" class="tabpanel" role="tabpanel">
+      <p class="hint">Liner notes appear once a record is on the turntable.</p>
+    </div>
+    <div id="panel-tracks" class="tabpanel" role="tabpanel" hidden>
+      <p class="hint">Click the record on the turntable to flip it.</p>
+    </div>
+  </aside>
+</main>
+
+<dialog id="picker" class="picker" aria-labelledby="picker-title" aria-describedby="picker-sub">
+  <form method="dialog" class="picker-close-form"><button class="card-close" aria-label="Close and use the most-streamed artist">×</button></form>
+  <p class="eyebrow">Shared name</p>
+  <h2 id="picker-title">Which of these artists did you mean?</h2>
+  <p id="picker-sub" class="hint"></p>
+  <ul id="picker-list" class="picker-list"></ul>
+</dialog>
+
+<script src="vendor/d3.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,333 @@
+{
+  "_about": "MusicBrainz tag -> plain-language sound description, used for 'shared sound'. Edit freely: add tags, reword vibes. 'family' is the Deezer genre family the tag belongs to (116 rap, 165 R&B, 106 electronic, 152 rock, 132 pop, 466 folk, 84 country, 129 jazz, 122 latin).",
+  "tags": {
+    "cloud rap": {
+      "vibe": "hazy, spacey synth pads",
+      "family": 116
+    },
+    "jazz rap": {
+      "vibe": "jazzy samples and live-sounding keys",
+      "family": 116
+    },
+    "conscious hip hop": {
+      "vibe": "lyric-first, reflective delivery",
+      "family": 116
+    },
+    "alternative hip hop": {
+      "vibe": "left-field beats and loose song shapes",
+      "family": 116
+    },
+    "abstract hip hop": {
+      "vibe": "off-kilter, abstract production",
+      "family": 116
+    },
+    "experimental hip hop": {
+      "vibe": "textured, experimental production",
+      "family": 116
+    },
+    "boom bap": {
+      "vibe": "dusty drum breaks and chopped samples",
+      "family": 116
+    },
+    "east coast hip hop": {
+      "vibe": "sample-heavy East Coast bars",
+      "family": 116
+    },
+    "west coast hip hop": {
+      "vibe": "laid-back West Coast funk",
+      "family": 116
+    },
+    "g-funk": {
+      "vibe": "whiny synth leads and funk bass",
+      "family": 116
+    },
+    "hyphy": {
+      "vibe": "high-energy Bay Area bounce",
+      "family": 116
+    },
+    "southern hip hop": {
+      "vibe": "slow, heavy Southern bounce",
+      "family": 116
+    },
+    "chopped and screwed": {
+      "vibe": "slowed, syrupy chopped-and-screwed feel",
+      "family": 116
+    },
+    "memphis rap": {
+      "vibe": "lo-fi cowbells and eerie loops",
+      "family": 116
+    },
+    "phonk": {
+      "vibe": "cowbell-driven, distorted Memphis-style loops",
+      "family": 116
+    },
+    "trap": {
+      "vibe": "rattling hi-hats and heavy 808s",
+      "family": 116
+    },
+    "drill": {
+      "vibe": "sliding 808s and dark, hard-cutting drums",
+      "family": 116
+    },
+    "uk drill": {
+      "vibe": "sliding 808s and skittering UK drill drums",
+      "family": 116
+    },
+    "brooklyn drill": {
+      "vibe": "gliding 808s and gritty Brooklyn drill drums",
+      "family": 116
+    },
+    "detroit hip hop": {
+      "vibe": "flat, conversational Detroit flows over sparse beats",
+      "family": 116
+    },
+    "detroit rap": {
+      "vibe": "flat, conversational Detroit flows over sparse beats",
+      "family": 116
+    },
+    "plugg": {
+      "vibe": "bright, bubbly plugg synths",
+      "family": 116
+    },
+    "pluggnb": {
+      "vibe": "dreamy pluggnb melodies over trap drums",
+      "family": 116
+    },
+    "rage": {
+      "vibe": "blown-out, distorted synth leads",
+      "family": 116
+    },
+    "emo rap": {
+      "vibe": "emotional, guitar-tinged melodies",
+      "family": 116
+    },
+    "melodic rap": {
+      "vibe": "sung, melodic hooks",
+      "family": 116
+    },
+    "lo-fi hip hop": {
+      "vibe": "warm, lo-fi crackle and soft keys",
+      "family": 116
+    },
+    "gangsta rap": {
+      "vibe": "hard-edged street narratives",
+      "family": 116
+    },
+    "horrorcore": {
+      "vibe": "dark, horror-themed production",
+      "family": 116
+    },
+    "grime": {
+      "vibe": "jagged 140 BPM grime riddims",
+      "family": 116
+    },
+    "hip hop": {
+      "vibe": "hip hop rhythm and bars",
+      "family": 116
+    },
+    "rap": {
+      "vibe": "rap-forward delivery",
+      "family": 116
+    },
+    "neo soul": {
+      "vibe": "warm neo-soul chords",
+      "family": 165
+    },
+    "contemporary r&b": {
+      "vibe": "smooth, polished R&B vocals",
+      "family": 165
+    },
+    "alternative r&b": {
+      "vibe": "moody, atmospheric R&B",
+      "family": 165
+    },
+    "r&b": {
+      "vibe": "smooth R&B vocals",
+      "family": 165
+    },
+    "soul": {
+      "vibe": "soulful vocals and warm grooves",
+      "family": 165
+    },
+    "funk": {
+      "vibe": "funky, elastic basslines",
+      "family": 165
+    },
+    "gospel": {
+      "vibe": "gospel-rooted vocals",
+      "family": 165
+    },
+    "afrobeats": {
+      "vibe": "bouncy Afrobeats percussion",
+      "family": 165
+    },
+    "dancehall": {
+      "vibe": "dancehall riddims",
+      "family": 122
+    },
+    "reggaeton": {
+      "vibe": "dembow rhythm",
+      "family": 122
+    },
+    "latin trap": {
+      "vibe": "Spanish-language trap with heavy 808s",
+      "family": 122
+    },
+    "house": {
+      "vibe": "four-on-the-floor house grooves",
+      "family": 106
+    },
+    "deep house": {
+      "vibe": "deep, warm house grooves",
+      "family": 106
+    },
+    "techno": {
+      "vibe": "driving, hypnotic techno pulses",
+      "family": 106
+    },
+    "hardstyle": {
+      "vibe": "pounding, distorted hardstyle kicks",
+      "family": 106
+    },
+    "hardcore": {
+      "vibe": "fast, punishing hardcore kicks",
+      "family": 106
+    },
+    "gabber": {
+      "vibe": "fast, punishing gabber kicks",
+      "family": 106
+    },
+    "dubstep": {
+      "vibe": "wobbling, hard-cutting bass drops",
+      "family": 106
+    },
+    "drum and bass": {
+      "vibe": "fast breakbeats and rolling bass",
+      "family": 106
+    },
+    "electronic": {
+      "vibe": "electronic production",
+      "family": 106
+    },
+    "edm": {
+      "vibe": "big-room electronic drops",
+      "family": 106
+    },
+    "synthwave": {
+      "vibe": "retro neon synths",
+      "family": 106
+    },
+    "ambient": {
+      "vibe": "spacious, ambient textures",
+      "family": 106
+    },
+    "hyperpop": {
+      "vibe": "pitched-up vocals and glitchy maximalism",
+      "family": 132
+    },
+    "pop": {
+      "vibe": "polished pop hooks",
+      "family": 132
+    },
+    "indie pop": {
+      "vibe": "bright indie-pop melodies",
+      "family": 132
+    },
+    "synth-pop": {
+      "vibe": "glossy synth hooks",
+      "family": 132
+    },
+    "bedroom pop": {
+      "vibe": "lo-fi bedroom-pop intimacy",
+      "family": 132
+    },
+    "dream pop": {
+      "vibe": "dreamy, reverb-soaked guitars",
+      "family": 152
+    },
+    "indie rock": {
+      "vibe": "jangly indie guitars",
+      "family": 152
+    },
+    "shoegaze": {
+      "vibe": "washed-out, wall-of-sound guitars",
+      "family": 152
+    },
+    "post-punk": {
+      "vibe": "taut basslines and cold, wiry guitars",
+      "family": 152
+    },
+    "punk": {
+      "vibe": "fast, raw guitars",
+      "family": 152
+    },
+    "pop punk": {
+      "vibe": "bright, fast pop-punk guitars",
+      "family": 152
+    },
+    "emo": {
+      "vibe": "confessional emo guitars",
+      "family": 152
+    },
+    "math rock": {
+      "vibe": "twinkly, intricate guitar lines",
+      "family": 152
+    },
+    "psychedelic rock": {
+      "vibe": "spacey, psychedelic guitars",
+      "family": 152
+    },
+    "grunge": {
+      "vibe": "sludgy, distorted guitars",
+      "family": 152
+    },
+    "alternative rock": {
+      "vibe": "big, alternative rock guitars",
+      "family": 152
+    },
+    "rock": {
+      "vibe": "guitar-driven rock",
+      "family": 152
+    },
+    "metal": {
+      "vibe": "heavy riffing",
+      "family": 152
+    },
+    "metalcore": {
+      "vibe": "breakdowns and screamed vocals",
+      "family": 152
+    },
+    "folk": {
+      "vibe": "acoustic folk storytelling",
+      "family": 466
+    },
+    "indie folk": {
+      "vibe": "hushed, acoustic indie folk",
+      "family": 466
+    },
+    "singer-songwriter": {
+      "vibe": "stripped-back songwriting",
+      "family": 466
+    },
+    "country": {
+      "vibe": "twang and storytelling",
+      "family": 84
+    },
+    "jazz": {
+      "vibe": "jazz harmony and improvisation",
+      "family": 129
+    },
+    "detroit trap": {
+      "vibe": "bouncy, off-kilter Detroit trap beats with conversational flows",
+      "family": 116
+    },
+    "street rap": {
+      "vibe": "gritty, street-level storytelling",
+      "family": 116
+    },
+    "jazz hop": {
+      "vibe": "jazzy, mellow loops",
+      "family": 116
+    }
+  }
+}
