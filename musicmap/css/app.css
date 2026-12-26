@@ -397,3 +397,45 @@ body[data-mode="explore"] .legend { display: flex; }
   .topbar-actions { order: 1; }
   .legend { top: 8px; left: 8px; right: 8px; flex-wrap: wrap; justify-content: center; border-radius: 12px; }
 }
+
+/* ---------- matrix builder ---------- */
+.btn-matrix { display: inline-flex; align-items: center; gap: .4em; }
+.btn-matrix[aria-pressed="true"] { background: var(--ink, #1d1a17); color: var(--paper, #f5f0e8); }
+.mx-icon { font-size: 1.05em; line-height: 1; }
+.mx-count {
+  display: inline-grid; place-items: center; min-width: 1.5em; height: 1.5em; padding: 0 .35em;
+  border-radius: 999px; background: #C4472A; color: #fff; font: 500 .75rem/1 "DM Mono", monospace;
+}
+.mx-count.bump { animation: mx-bump .45s ease; }
+@keyframes mx-bump { 40% { transform: scale(1.35); } }
+.btn-add-matrix { background: #C4472A; color: #fff; border-color: #C4472A; }
+.btn-add-matrix:hover { filter: brightness(1.08); }
+.notes-head .btn { margin-top: .5rem; }
+.mx-tag {
+  font: 500 .65rem/1 "DM Mono", monospace; text-transform: uppercase; letter-spacing: .08em;
+  color: #C4472A; border: 1px solid currentColor; border-radius: 3px; padding: .2em .4em; vertical-align: middle;
+}
+/* In the matrix, the analyze/explore overlays and legend don't apply. */
+body[data-view="matrix"] .legend { display: none !important; }
+body[data-view="matrix"] .mode-toggle { opacity: .45; pointer-events: none; }
+.pairs line { stroke: #C4472A; stroke-width: 2; stroke-dasharray: 6 5; }
+.pairs text {
+  font: 500 12px "DM Mono", monospace; fill: #C4472A; text-anchor: middle;
+  paint-order: stroke; stroke: #f5f0e8; stroke-width: 4px;
+}
+.mx-grid-wrap { overflow-x: auto; }
+.mx-grid { border-collapse: collapse; font: 12px "DM Mono", monospace; }
+.mx-grid th { font-weight: 500; padding: .3rem .4rem; white-space: nowrap; text-align: left; color: #6b6258; }
+.mx-grid thead th { writing-mode: vertical-rl; transform: rotate(180deg); text-align: left; height: 6.5rem; }
+.mx-grid td {
+  width: 2.4rem; height: 2.1rem; text-align: center; border: 1px solid rgba(29,26,23,.08);
+  background: color-mix(in srgb, #C4472A calc(var(--c) * 1%), #f5f0e8);
+  color: #1d1a17;
+}
+.mx-grid td.hot { color: #fff; }
+.mx-grid td.mx-self { background: rgba(29,26,23,.05); color: #9c9282; }
+.mx-pairs, .mx-bridges { padding-left: 1.1rem; margin: .4rem 0 0; }
+.mx-pairs li, .mx-bridges li { margin-bottom: .45rem; line-height: 1.4; }
+.mx-score { font: 500 .8rem "DM Mono", monospace; color: #C4472A; }
+.record.role-member .tag { font-weight: 700; font-size: 13px; }
+.mx-grid td.mx-na { background: rgba(29,26,23,.04); color: #9c9282; }
