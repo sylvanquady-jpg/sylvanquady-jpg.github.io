@@ -442,6 +442,66 @@
     letter-spacing: 0.05em;
   }
 
+  /* ── MUSICMAP PROMO ── */
+  .mm-promo {
+    background: var(--black);
+    color: var(--cream);
+    padding: 72px 48px;
+  }
+  .mm-inner {
+    max-width: 960px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 48px;
+    align-items: center;
+  }
+  .mm-disc {
+    width: 148px; height: 148px; border-radius: 50%;
+    background:
+      radial-gradient(circle, var(--cream) 0 4px, var(--accent) 5px 30px, transparent 31px),
+      repeating-radial-gradient(circle, #1c1a18 0 2px, #0b0a09 3px 5px);
+    box-shadow: 0 0 0 1px rgba(245,240,232,0.12), 0 18px 40px rgba(0,0,0,0.5);
+    animation: mm-spin 6s linear infinite;
+    animation-play-state: paused;
+    position: relative;
+  }
+  .mm-disc::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: linear-gradient(135deg, rgba(255,255,255,0.14), transparent 45%, rgba(255,255,255,0.06));
+  }
+  .mm-promo:hover .mm-disc, .mm-promo:focus-within .mm-disc { animation-play-state: running; }
+  @keyframes mm-spin { to { transform: rotate(360deg); } }
+  .mm-eyebrow {
+    font-size: 12px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--accent-light); margin-bottom: 12px;
+  }
+  .mm-eyebrow span {
+    border: 1px solid var(--accent); color: var(--cream); background: var(--accent);
+    padding: 2px 8px; margin-right: 10px;
+  }
+  .mm-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: clamp(30px, 4vw, 44px); line-height: 1.1; letter-spacing: -0.01em; margin-bottom: 14px;
+  }
+  .mm-title em { font-style: italic; color: var(--accent); }
+  .mm-text { color: rgba(245,240,232,0.72); font-size: 16px; max-width: 560px; margin-bottom: 28px; }
+  .mm-link {
+    display: inline-flex; align-items: center; gap: 10px;
+    text-decoration: none; font-size: 13px; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 16px 32px; background: var(--accent); color: var(--cream); border: 1px solid var(--accent);
+    transition: background 0.2s, color 0.2s, transform 0.2s;
+  }
+  .mm-link:hover, .mm-link:focus-visible { background: var(--cream); color: var(--black); border-color: var(--cream); transform: translateY(-2px); }
+  .mm-link .mm-arrow { transition: transform 0.2s; }
+  .mm-link:hover .mm-arrow { transform: translateX(4px); }
+  @media (max-width: 768px) {
+    .mm-promo { padding: 56px 24px; }
+    .mm-inner { grid-template-columns: 1fr; gap: 28px; text-align: center; justify-items: center; }
+    .mm-disc { width: 112px; height: 112px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .mm-disc { animation: none; } }
+
   /* ── ANIMATIONS ── */
   .fade-up {
     opacity: 0;
@@ -674,6 +734,19 @@
     <a href="mailto:sylvanquady@yahoo.com" class="contact-link primary">Email me</a>
     <a href="https://linkedin.com/in/sylvan-quady-70449935b" class="contact-link" target="_blank">LinkedIn</a>
     <a href="GitHub_Resume_SylvanQuady.pdf" class="contact-link" target="_blank">Resume ↓</a>
+  </div>
+</section>
+
+<!-- MUSICMAP -->
+<section class="mm-promo" aria-labelledby="mm-title">
+  <div class="mm-inner">
+    <div class="mm-disc" aria-hidden="true"></div>
+    <div>
+      <p class="mm-eyebrow"><span>Beta</span>A tool I'm building</p>
+      <h2 class="mm-title" id="mm-title">Music<em>Map</em></h2>
+      <p class="mm-text">My audience-analysis method, turned into something you can play with. Type in any artist and dig through the records their fans also play: why each one connects (shared sound, scene and tags), how strong the overlap is, and a matrix that maps where artists sit relative to each other. Hover any record to hear it.</p>
+      <a href="musicmap/" class="mm-link">Open MusicMap <span class="mm-arrow" aria-hidden="true">→</span></a>
+    </div>
   </div>
 </section>
 
